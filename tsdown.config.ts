@@ -30,12 +30,15 @@ function sourceAssetPath(source: string, importer: string): string {
  * The shared verdict module (src/client/verdict.js, also imported by
  * live-data.ts) is spliced into the page's verdict placeholder with its
  * `export ` prefixes stripped, so both render paths judge with one source.
+ * The step-order layout helpers (src/client/step-order.js, also unit-tested
+ * directly) are spliced the same way into the step-order placeholder.
  */
 function inlineMazeHtmlPlugin(): Plugin {
   const MAZE_VIRTUAL = '\0trace-compare:maze-upload-html'
   const file = fileURLToPath(new URL('./src/client/maze-upload.html', import.meta.url))
   const fzstdUmd = fileURLToPath(new URL('./node_modules/fzstd/umd/index.js', import.meta.url))
   const verdictFile = fileURLToPath(new URL('./src/client/verdict.js', import.meta.url))
+  const stepOrderFile = fileURLToPath(new URL('./src/client/step-order.js', import.meta.url))
   return {
     name: 'dsh-trace-compare-inline-maze-html',
     resolveId(source: string) {
@@ -46,12 +49,16 @@ function inlineMazeHtmlPlugin(): Plugin {
       this.addWatchFile(file)
       this.addWatchFile(fzstdUmd)
       this.addWatchFile(verdictFile)
+      this.addWatchFile(stepOrderFile)
       const raw = await readFile(file, 'utf8')
       const verdictJs = (await readFile(verdictFile, 'utf8')).replace(/^export /gm, '')
       const withVerdict = raw.replace('/*__VERDICT__*/', () => verdictJs)
       if (withVerdict === raw) throw new Error('maze-upload.html is missing the /*__VERDICT__*/ placeholder')
-      const html = withVerdict.replace('/*__FZSTD_UMD__*/', await readFile(fzstdUmd, 'utf8'))
-      if (html === withVerdict) throw new Error('maze-upload.html is missing the /*__FZSTD_UMD__*/ placeholder')
+      const stepOrderJs = (await readFile(stepOrderFile, 'utf8')).replace(/^export /gm, '')
+      const withStepOrder = withVerdict.replace('/*__STEPORDER__*/', () => stepOrderJs)
+      if (withStepOrder === withVerdict) throw new Error('maze-upload.html is missing the /*__STEPORDER__*/ placeholder')
+      const html = withStepOrder.replace('/*__FZSTD_UMD__*/', await readFile(fzstdUmd, 'utf8'))
+      if (html === withStepOrder) throw new Error('maze-upload.html is missing the /*__FZSTD_UMD__*/ placeholder')
       // < keeps "</script>" from terminating the loaded client.js bundle.
       return `export default ${JSON.stringify(html).replace(/</g, '\\u003c')}`
     },
