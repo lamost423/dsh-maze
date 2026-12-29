@@ -219,6 +219,13 @@
   #invpanel tr.total td{color:var(--txt); font-weight:600; background:var(--panel2)}
   #invpanel .hint{color:var(--dim); font-size:11px; margin:6px 2px 0}
   .controls button.on{background:var(--sel); color:var(--lane1-title)}
+  /* 视图模式切换（时间轴 / 步序）：分段按钮，选中态同时写在 aria-pressed 上 */
+  .modegrp{display:inline-flex; align-items:center; gap:1px; border:1px solid var(--line); border-radius:9px; padding:1px; background:transparent; flex:none}
+  .modegrp .modelab{font-size:11px; color:var(--dim); padding:0 5px 0 6px; user-select:none; white-space:nowrap}
+  .modegrp button{border-radius:7px; padding:2px 9px; font-size:12px; white-space:nowrap}
+  .modegrp button[aria-pressed="true"]{background:var(--sel); color:var(--lane1-title); font-weight:600}
+  .modegrp button:disabled{opacity:.45; cursor:not-allowed}
+  .modegrp button:focus-visible{outline:2px solid var(--main-f); outline-offset:1px}
   /* ==================== 主界面分析区（v0.7.0）：迷宫下方的常规文档流 ==================== */
   #anasec{display:none; margin-top:12px}
   body.hasdata #anasec{display:block}
@@ -370,6 +377,11 @@
 <div class="legend" id="legend" style="display:none"></div>
 
 <div class="controls" id="controls" style="display:none">
+  <div class="modegrp" role="group" aria-label="视图模式" id="modeGrp">
+    <span class="modelab" id="modeLab">视图</span>
+    <button id="btnModeTime" type="button" aria-pressed="true" title="时间轴视图：按墙钟时间排布（超过 1 分钟的空闲已折叠）">时间轴</button>
+    <button id="btnModeStep" type="button" aria-pressed="false" title="步序视图：每个步骤占一个等宽槽位，按执行顺序排列，长时间等待不再挤压工作流（仅单会话）">步序</button>
+  </div>
   <button id="btnPlay">▶ 播放</button>
   <button id="btnReset">⟲</button>
   <select id="speed">
@@ -419,6 +431,7 @@
 <script>/*__FZSTD_UMD__*/</script>
 <script>
 'use strict'
+/*__STEPORDER__*/
 /* ==================== 界面语言：zh/en 双字典 + 结构化判定依据渲染 ====================
    独立打开时按浏览器语言兜底；嵌入宿主时由宿主 postMessage {kind:'trace-locale', lang}
    跟随 dsh 的语言设置（同主题跟随的通道模式）。切语言即时生效：静态文案重写 +
@@ -432,6 +445,11 @@ const I18N = {
     play: '▶ 播放', pause: '⏸ 暂停', replay: '▶ 重播',
     fit: '⤢ 整图', fitTitle: '复位缩放（双击空白处同效）', zoomhint: '滚轮缩放 · 拖拽平移',
     zoomhintScroll: '滚轮上下 · ⌘/Ctrl+滚轮缩放 · 拖拽平移',
+    modeLab: '视图', modeTime: '时间轴', modeTimeTitle: '时间轴视图：按墙钟时间排布（超过 1 分钟的空闲已折叠）',
+    modeStep: '步序', modeStepTitle: '步序视图：每个步骤占一个等宽槽位，按执行顺序排列，长时间等待不再挤压工作流（仅单会话）',
+    modeStepOnly: '步序视图仅用于单会话；对比视图保持时间轴',
+    lgStep: '步序：每步等宽 · 等待不占宽度',
+    stepClock: (i, n) => `步序 ${i}/${n}`,
     fltFail: '只看失败/重试', allTools: '全部工具', searchPh: '搜索命令与返回内容…',
     fltCount: (hit, total) => `命中 ${hit} / ${total} 步`,
     anchorBtn: '🔗 加锚点', anchorTitle: '在任意两条泳道各点一个节点，钉一条对比锚线；点已钉的锚线可删除',
@@ -609,6 +627,11 @@ const I18N = {
     play: '▶ Play', pause: '⏸ Pause', replay: '▶ Replay',
     fit: '⤢ Fit', fitTitle: 'Reset zoom (double-click empty space does the same)', zoomhint: 'wheel to zoom · drag to pan',
     zoomhintScroll: 'wheel to scroll · ⌘/Ctrl+wheel to zoom · drag to pan',
+    modeLab: 'View', modeTime: 'Timeline', modeTimeTitle: 'Timeline view: positioned by wall-clock time (idle gaps over 1 min are folded)',
+    modeStep: 'Step order', modeStepTitle: 'Step-order view: one equal-width slot per step in execution order — long waits no longer squeeze the workflow (single session only)',
+    modeStepOnly: 'Step order is available for a single session only; comparison stays on the timeline',
+    lgStep: 'Step order: equal slots · waits take no width',
+    stepClock: (i, n) => `Step ${i}/${n}`,
     fltFail: 'Failures/retries only', allTools: 'All tools', searchPh: 'Search commands & results…',
     fltCount: (hit, total) => `${hit} / ${total} steps match`,
     anchorBtn: '🔗 Add anchor', anchorTitle: 'Click one node in each of any two lanes to pin a comparison line; click a pinned line to delete it',
@@ -818,6 +841,10 @@ function applyStatic(){
   const fit = document.getElementById('btnFit')
   fit.textContent = tr('fit'); fit.title = tr('fitTitle')
   updateZoomHint()
+  document.getElementById('modeLab').textContent = tr('modeLab')
+  document.getElementById('btnModeTime').textContent = tr('modeTime')
+  document.getElementById('btnModeStep').textContent = tr('modeStep')
+  updateModeButtons()
   document.getElementById('fltFailTxt').textContent = tr('fltFail')
   const sel0 = document.getElementById('fltToolSel').options[0]
   if (sel0) sel0.textContent = tr('allTools')
@@ -1288,6 +1315,71 @@ let LAYOUT = {}
 let LANE_GAP = 40
 let tracksOn = true   // 数据轨道开关（📊 轨道按钮），关掉即回到纯迷宫布局
 
+/* ============================ 视图模式：时间轴 / 步序 ============================
+   时间轴（默认）：x = 折叠后的墙钟时间，节点宽度 = 步骤耗时。
+   步序（issue #9）：每个步骤（主干一步，以及挂在它后面的支路各一步）占一个等宽槽位，
+   按执行顺序排开——长时间等待（哪怕不到 IDLE_MIN 没被折叠）不再把工作流挤成一条缝。
+   步序只用于单会话；对比视图（≥2 泳道）保持时间轴。
+   两种模式共用同一份 DATA：步序把 s/e 改写成槽位坐标、原折叠坐标存到 _s/_e，
+   切回时间轴原样还原（无损）。详情、提示、分析一律按真实时间显示，与当前模式无关。 */
+let VIEW_MODE = 'time'
+let STEP_PLAN = null
+const stepModeOn = () => VIEW_MODE === 'step' && STEP_PLAN != null
+/** 节点/工具的真实（折叠后）坐标：步序视图存在 _s/_e，时间视图就是 s/e。 */
+const rawS = o => o._s !== undefined ? o._s : o.s
+const rawE = o => o._e !== undefined ? o._e : o.e
+const rawDur = o => Math.max(rawE(o) - rawS(o), 0)
+
+/** 视图模式按钮的可访问状态：aria-pressed 表达选中；对比视图下禁用步序并说明原因。 */
+function updateModeButtons(){
+  const mt = document.getElementById('btnModeTime'), ms = document.getElementById('btnModeStep')
+  if (!mt || !ms) return
+  const single = !DATA || DATA.lanes.length <= 1
+  mt.setAttribute('aria-pressed', String(VIEW_MODE !== 'step'))
+  ms.setAttribute('aria-pressed', String(VIEW_MODE === 'step'))
+  mt.title = tr('modeTimeTitle')
+  ms.title = single ? tr('modeStepTitle') : tr('modeStepOnly')
+  mt.disabled = false
+  ms.disabled = !single
+}
+
+/** 把 DATA 切到步序坐标（on=true）或还原回折叠时间坐标（on=false）。幂等。 */
+function applyStepLayout(on){
+  if (!DATA) return
+  if (on && DATA.lanes.length === 1){
+    if (DATA._timeTmax === undefined) DATA._timeTmax = DATA.Tmax
+    STEP_PLAN = layoutStepOrder(DATA.lanes[0])
+    DATA.Tmax = STEP_PLAN.total
+    TMAX = STEP_PLAN.total
+    return
+  }
+  for (const l of DATA.lanes) restoreStepOrder(l)
+  STEP_PLAN = null
+  if (DATA._timeTmax !== undefined){ DATA.Tmax = DATA._timeTmax; delete DATA._timeTmax }
+  TMAX = DATA.Tmax + liveHeadroom(DATA)
+}
+
+/** 切视图模式：重建几何、复位缩放与游标；详情面板按真实时间渲染，无需关闭。 */
+function setViewMode(mode){
+  mode = mode === 'step' && DATA && DATA.lanes.length === 1 ? 'step' : 'time'
+  if (mode === VIEW_MODE){ updateModeButtons(); return }
+  VIEW_MODE = mode
+  applyStepLayout(mode === 'step')
+  VIEW = null
+  playing = false
+  playEnded = true
+  if (timer){ clearInterval(timer); timer = 0 }
+  updatePlayBtn()
+  updateModeButtons()
+  renderLegend()
+  t = TMAX
+  build()
+  render()
+  scrollToMain()
+}
+document.getElementById('btnModeTime').addEventListener('click', () => setViewMode('time'))
+document.getElementById('btnModeStep').addEventListener('click', () => setViewMode('step'))
+
 /**
  * 该泳道的数据轨道规格：工具调用密度恒在；Token 脉冲与上下文压力只在日志真有
  * usage 数据时出现（没有就不画，不占高度——诚实规则：不画没有数据支撑的轨道）。
@@ -1480,7 +1572,8 @@ function renderLegend(){
   lg.push(`<span class="lg"><span class="sw de"></span>${tr('vDead')}</span>`)
   lg.push(`<span class="lg"><span class="sw rt"></span>${tr('vRetry')}</span>`)
   lg.push(`<span class="lg"><span class="sw an"></span>${tr('lgAnswer')}</span>`)
-  if (DATA.timeMap) lg.push(`<span class="lg">${tr('lgIdle')}</span>`)
+  if (stepModeOn()) lg.push(`<span class="lg">${tr('lgStep')}</span>`)
+  else if (DATA.timeMap) lg.push(`<span class="lg">${tr('lgIdle')}</span>`)
   if (cmpOn()){
     lg.push(`<span class="lg" title="${tr('lgSameTaskTitle')}">${tr('lgSameTask')(DATA.lanes.length)}</span>`)
     lg.push(`<span class="lg" title="${tr('lgAlignTitle')}"><span class="sw ms"></span>${tr('lgAlign')}</span>`)
@@ -1607,7 +1700,7 @@ function build(){
     g.appendChild(el('line', { x1: cx, y1: 0, x2: cx, y2: DATA.viewH, stroke: SVGC.grid, 'stroke-width': big ? 1 : 0.5 }))
     // Fine steps label only the big ticks: "12m14s"-wide labels on every tick overlap.
     const half = label.length * 3 + 3
-    if ((TS >= 60 || big) && cx - half >= tickLabRight + 6){
+    if (label && (TS >= 60 || big) && cx - half >= tickLabRight + 6){
       const tx = el('text', { x: cx, y: 14, 'text-anchor': 'middle', class: big ? 'tick big' : 'tick' })
       tx.textContent = label
       g.appendChild(tx)
@@ -1616,7 +1709,11 @@ function build(){
     }
     gTicks.appendChild(g)
   }
-  if (DATA.timeMap){
+  if (stepModeOn()){
+    // 步序视图：刻度是槽位编号（步序），不是秒——每个槽位起点标一个序号
+    for (let j = 0; j < STEP_PLAN.total; j++) drawTick(x(j), String(j + 1), true)
+    drawTick(x(STEP_PLAN.total), '', true)
+  } else if (DATA.timeMap){
     // Ticks live inside activity segments and carry wall-clock labels; each
     // collapsed idle gap renders as a hatched seam labeled with the skipped time.
     for (const seg of DATA.timeMap.segments){
@@ -2560,7 +2657,26 @@ function signalsBlockHtml(lane){
   return h + `</div><div class="anahint">${esc(tr('sigHint'))}</div>`
 }
 
+/**
+ * 分析区一律按真实（折叠后）时间计算：步序视图下先把节点/工具的 s/e 临时换回折叠坐标，
+ * 算完再换回槽位坐标。对象身份不变，anaRefs / sigRows 记的节点引用照常工作。
+ */
 function renderAnalysis(){
+  if (!stepModeOn() || !DATA){ renderAnalysisCore(); return }
+  const saved = []
+  for (const l of DATA.lanes) for (const arr of [l.main, l.detours]) for (const n of arr){
+    for (const o of [n, ...(n.tools ?? [])]){
+      if (o._s === undefined) continue
+      saved.push([o, o.s, o.e])
+      o.s = o._s; o.e = o._e
+    }
+  }
+  try { renderAnalysisCore() } finally {
+    for (const [o, s, e] of saved){ o.s = s; o.e = e }
+  }
+}
+
+function renderAnalysisCore(){
   if (!DATA) return
   anaRefs = []
   sigRows = []
@@ -2824,7 +2940,7 @@ function drawNode(parent, lane, n, y, isMain, idx){
   if (wide){
     const dur = el('text', { x: cx, y: y + 3, 'text-anchor': 'middle', class: 'node-icon', fill: SVGC.nodeline })
     dur.style.fontSize = '9px'
-    dur.textContent = fmtT(Math.max(n.e - n.s, 0))
+    dur.textContent = fmtT(rawDur(n))
     g.appendChild(dur)
   }
   // 并行工具分行（瀑布惯例）：一步 ≥2 次调用时，每次调用画成胶囊条下方的细小条，
@@ -2905,11 +3021,11 @@ function showTipFor(d){
   const sub = d.sub === true
   let inner = `<div class="th">${laneName(lane)} ${nodeLabel(d)} · ${nodeKindLabel(d, false)} · ${vlabel(d.v)}${d.v === 'error' && !d.evt ? tr('rejected') : ''}</div>`
   if (d.why) inner += `<div class="rs">${tr('whyLabel')}${esc(whyText(d.why, d.why2))}</div>`
-  inner += `<div class="rs">${tr('spanTo')(fmtT(wallClock(d.s)), fmtT(wallClock(d.e)))}${tr('durP')((d.e - d.s).toFixed(1))}${d.evt ? '' : ' · ' + rzLabel(d)}</div>`
+  inner += `<div class="rs">${tr('spanTo')(fmtT(wallClock(rawS(d))), fmtT(wallClock(rawE(d))))}${tr('durP')(rawDur(d).toFixed(1))}${d.evt ? '' : ' · ' + rzLabel(d)}</div>`
   inner += d.evt ? ''
     : sub
     ? `<div class="back">${tr('subSpawn')(d.attach, d.live === true)}</div>`
-    : `<div class="back">${tr('outCurve')(d.attach, fmtT(wallClock(d.s)), fmtT(wallClock(d.e)))}</div>`
+    : `<div class="back">${tr('outCurve')(d.attach, fmtT(wallClock(rawS(d))), fmtT(wallClock(rawE(d))))}</div>`
       + `<div class="back">${tr('deadReturn')(d.attach)}</div>`
   d.tools.forEach(t => {
     inner += `<pre><b>${tlabel(t.name)}</b> (${t.dur}s) ${t.v === 'error' ? '✗' : (t.v === 'retry' ? '↻' : '')}\n${esc(t.args)}</pre>`
@@ -2927,7 +3043,7 @@ function onHover(e){
   let inner = `<div class="th">${laneName(lane)} ${nodeLabel(n)} · ${nodeKindLabel(n, g._isMain)} · ${vlabel(n.v)}${n.v === 'error' && !n.evt ? tr('rejected') : ''}</div>`
   if (n.v !== 'answer'){
     if (n.why) inner += `<div class="rs">${tr('whyLabel')}${esc(whyText(n.why, n.why2))}</div>`
-    inner += `<div class="rs">${tr('spanTo')(fmtT(wallClock(n.s)), fmtT(wallClock(n.e)))}${tr('durP')((n.e - n.s).toFixed(1))}${n.evt ? '' : ' · ' + rzLabel(n)}</div>`
+    inner += `<div class="rs">${tr('spanTo')(fmtT(wallClock(rawS(n))), fmtT(wallClock(rawE(n))))}${tr('durP')(rawDur(n).toFixed(1))}${n.evt ? '' : ' · ' + rzLabel(n)}</div>`
     if (!g._isMain && !n.evt){
       inner += n.sub
         ? `<div class="back">${tr('subSpawn')(n.attach, n.live === true)}</div>`
@@ -2959,7 +3075,7 @@ function onToolHover(e){
   const tl = bar._tool, lane = bar._toolLane, n = bar._toolNode
   const tip = document.getElementById('tip')
   let inner = `<div class="th">${laneName(lane)} S${n.step} · ${tr('parallelCall')} ${esc(tlabel(tl.name))} · ${vlabel(tl.v)}</div>`
-  inner += `<div class="rs">${tr('spanTo')(fmtT(wallClock(tl.s)), tl.e != null ? fmtT(wallClock(tl.e)) : tr('running'))}${tl.dur != null ? tr('durP')(tl.dur) : ''}</div>`
+  inner += `<div class="rs">${tr('spanTo')(fmtT(wallClock(rawS(tl))), tl.e != null ? fmtT(wallClock(rawE(tl))) : tr('running'))}${tl.dur != null ? tr('durP')(tl.dur) : ''}</div>`
   if (tl.why) inner += `<div class="rs">${tr('whyLabel')}${esc(whyText(tl.why, tl.why2))}</div>`
   inner += `<pre>${esc(tl.args || tr('noArgs'))}</pre>`
   if (tl.res) inner += `<div class="rs">${tr('resultLabel')}<pre>${esc(tl.res)}</pre></div>`
@@ -2993,7 +3109,7 @@ function openPanel(n, lane, isMain){
   const chip = document.getElementById('panelChip')
   chip.textContent = nodeKindLabel(n, isMain) + ' · ' + vlabel(n.v)
   chip.style.background = isMain && n.v === 'ok' ? MAIN_COLOR[lane.key] : (VCOLOR[n.v] ?? '#9aa4b8')
-  let inner = `<div class="prow">${tr('spanTo')(fmtT(wallClock(n.s)), fmtT(wallClock(n.e)))} · ${tr('took')((n.e - n.s).toFixed(1))}${n.evt ? '' : ' · ' + rzLabel(n)}${n.turn != null ? tr('turnSuffix')(n.turn) : ''}</div>`
+  let inner = `<div class="prow">${tr('spanTo')(fmtT(wallClock(rawS(n))), fmtT(wallClock(rawE(n))))} · ${tr('took')(rawDur(n).toFixed(1))}${n.evt ? '' : ' · ' + rzLabel(n)}${n.turn != null ? tr('turnSuffix')(n.turn) : ''}</div>`
   if (n.why) inner += `<div class="prow">${tr('whyLabel')}${esc(whyText(n.why, n.why2))}</div>`
   if (!isMain && !n.evt){
     inner += n.sub
@@ -3213,7 +3329,7 @@ function render(){
   msEls.forEach(({ el, s }) => { el.style.opacity = t >= s ? 1 : 0 })
   window._cursor.setAttribute('x1', x(t))
   window._cursor.setAttribute('x2', x(t))
-  curTimeEl.textContent = fmtT(wallClock(t))
+  curTimeEl.textContent = stepModeOn() ? tr('stepClock')(stepOrdinalAt(STEP_PLAN, t), STEP_PLAN.total) : fmtT(wallClock(t))
   seekEl.value = Math.round(t / TMAX * 1000)
 }
 function tick(){
@@ -3287,6 +3403,8 @@ function resetView(){
   document.getElementById('svgwrap').style.display = 'none'
   document.getElementById('stats').innerHTML = ''
   VIEW = null
+  if (DATA && VIEW_MODE === 'step'){ applyStepLayout(false); VIEW_MODE = 'time' }
+  updateModeButtons()
   closePanel()
   closeInv()
   anaSecEl.innerHTML = ''
@@ -3325,7 +3443,10 @@ function renderData(data, opts){
   opts = opts ?? {}
   DATA = data
   compressTimeline(DATA)
-  TMAX = DATA.Tmax + liveHeadroom(DATA)
+  // 对比视图（≥2 泳道）只用时间轴；单会话可停留在用户选定的视图模式
+  if (VIEW_MODE === 'step' && DATA.lanes.length > 1) VIEW_MODE = 'time'
+  applyStepLayout(VIEW_MODE === 'step')   // 同时设定 TMAX（步序 = 槽位总数，时间 = Tmax + 运行余量）
+  updateModeButtons()
   // Fresh uploads reset the zoom (and compare-mode user state: anchors, inventory
   // selection); live refreshes keep the user's window, re-clamped to the new
   // (compressed) span. Coordinates can drift slightly when a refresh adds
@@ -3489,6 +3610,16 @@ function liveRawTimes(data){
  * 图例、头部指标条、分析区都不动。轴的余量（liveHeadroom）用完才整图重画。
  */
 function extendLive(payload, rawLive){
+  // 步序视图按步骤等宽排布：运行中步骤的延长不改槽位位置与宽度，只刷新头部总时长；
+  // 结构变化（新步骤/新结果）仍走 renderData 整图重排。
+  if (stepModeOn()){
+    DATA.lanes.forEach((lane, li) => {
+      const fresh = payload.lanes[li]
+      if (fresh) lane.stats.T = fresh.stats.T
+    })
+    renderMetaStrip()
+    return
+  }
   let maxE = 0, grew = false
   const segs = DATA.timeMap ? DATA.timeMap.segments : null
   const last = segs ? segs[segs.length - 1] : null

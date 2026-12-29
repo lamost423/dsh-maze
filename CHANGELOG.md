@@ -2,6 +2,16 @@
 
 本仓库的版本历史。英文摘要附在每个条目末尾。
 
+## Unreleased
+
+**新增「时间轴 / 步序」视图切换（issue #9）：步序视图按执行步骤顺序等宽排列，长墙钟等待不再挤压工作流。**
+
+- **步序视图**：工具栏新增「视图」分段按钮（时间轴 / 步序，`role="group"` + `aria-pressed` 标明选中状态，默认时间轴）。步序视图下每个主干步骤占一格等宽，挂靠在它上面的支路（失败步、子代理支路等）紧跟其后各占一格，同一泳道按执行顺序从左到右排列——两轮之间几小时的等待、一步之内的长等待、一次慢工具（比如 10 分钟的 bash）都不再压缩其他步骤的宽度，这是空闲折叠管不到的部分。步骤条内仍写真实耗时；头部总时长、详情面板的时段与耗时、分析区（结果与证据、行为信号、失败恢复链、耗时分布、工具矩阵、上下文压力等）仍用真实墙钟数据；播放、进度条与刻度改按步序推进（刻度 1…N，时钟显示「步序 k/N」）；图例在步序视图下显示「步序：每步等宽 · 等待不占宽度」而非「空闲已折叠」。切回时间轴原样恢复坐标与空闲折叠；节点、过滤、缩放、导出、悬停与点击详情行为不变。仅单泳道上传页可用：同任务对比的多泳道与 compare 视图保持时间轴，按钮禁用。实时页签在步序视图下只刷新头部统计，不改变几何。
+- **实现**：新增 `src/client/step-order.js`（纯函数：`stepSlotSequence` 步序规划、`layoutStepOrder` 坐标变换、`restoreStepOrder` 还原、`stepOrdinalAt` 槽位序号），由 `tsdown.config.ts` 注入页面（`/*__STEPORDER__*/` 占位），与 `verdict.js` 一样可被 vitest 直接导入测试；真实起止暂存在 `_s`/`_e`，渲染与详情/分析读取时经 `rawS`/`rawE`/`rawDur` 回退，分析计算前临时换回真实时间并在 `finally` 还原。
+- **测试**：新增 `tests/step-order.test.ts`（16 个用例：步序排序与确定性、等宽布局与长等待无关、支路挂靠顺序、工具条按真实占比缩放、越界钳制、运行中工具、还原无损、槽位序号、页面脚本编译与切换/还原/多泳道禁用）。`pnpm check`（typecheck + vitest + build）全部通过；另用无头 Chrome 对拼接后的页面做了冒烟：4 步含 2 小时等待与 10 分钟慢工具的日志，时间轴 Tmax 622.8s、步序 Tmax 4、四步各 375px，详情面板显示真实时段 0.2s → 2.5s 与耗时 2.3s，切回后坐标与 Tmax 原样恢复，无脚本错误。
+
+_EN: Adds a Timeline / Step-order view switch (issue #9). The toolbar's "View" segmented control (timeline stays the default, selected state exposed via `aria-pressed`) lays every main step in one equal-width slot in execution order, with the detours attached to a step following right after in their own slots; long wall-clock waits — hours between turns, a wait inside a step, or one slow tool call — no longer squeeze other steps. Bars keep real durations, and the header, detail panel and analysis section keep real wall-clock data; playback, the seek bar and ticks advance by step ordinal (ticks 1…N, clock "step k/N"), and the legend reads "step order: equal width per step · waits take no width". Switching back restores the timeline exactly, idle folding included; nodes, filters, zoom, export, hover and click details behave the same. Single-lane uploads only — multi-lane same-task compares and the compare view keep the timeline and the button is disabled; the live tab only refreshes header stats in step-order mode. Implementation: new `src/client/step-order.js` pure helpers (`stepSlotSequence`, `layoutStepOrder`, `restoreStepOrder`, `stepOrdinalAt`), spliced into the page by `tsdown.config.ts` and unit-tested in `tests/step-order.test.ts` (16 tests). `pnpm check` passes; smoke-tested in headless Chrome (4 steps with a 2-hour wait and a 10-minute slow tool: timeline Tmax 622.8 s, step-order Tmax 4 with four 375 px slots, detail panel shows the real 0.2 s → 2.5 s span and 2.3 s duration, switching back restores the coordinates, no script errors).
+
 ## v2.4.0 — 2026-10-05
 
 **子代理支路在新宿主上改由插件自己持有（`0.1.6-alpha.2` 起）；运行中的步骤与支路每秒生长；上下文窗口优先用宿主真值；并修掉 2.3.0 冒烟与评审查出的几处小问题。另外补上了桌面版装不上的两个包侧问题：GitHub 安装不再装出空壳，peer 范围放开到 `0.2.x`。**
